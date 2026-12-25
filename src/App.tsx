@@ -75,6 +75,9 @@ function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [wishes, setWishes] = useState<PublicWish[]>(sampleWishes)
   const [resolutionStars, setResolutionStars] = useState<PublicResolutionStar[]>(sampleResolutionStars)
+  const [supabaseConnectionStatus, setSupabaseConnectionStatus] = useState<'checking' | 'connected' | 'not-configured'>(
+    isSupabaseConfigured ? 'checking' : 'not-configured',
+  )
   const [settings, setSettings] = useState<TreeSettings>({ accepting_wishes: true, visitor_replies_enabled: false, ornament_style: 'classic' })
   const [toast, setToast] = useState<Toast | null>(null)
   const [selectedWish, setSelectedWish] = useState<PublicWish | null>(null)
@@ -109,6 +112,29 @@ function App() {
     }
     setResolutionStars(data ?? [])
   }, [notify])
+
+  useEffect(() => {
+    if (!supabase) {
+      setSupabaseConnectionStatus('not-configured')
+      return
+    }
+    let active = true
+    void supabase
+      .from('todos')
+      .select('id,title')
+      .limit(1)
+      .then(({ data, error }) => {
+        if (!active) return
+        setSupabaseConnectionStatus(error ? 'not-configured' : 'connected')
+        if (data?.length) {
+          // Used as a startup connection check for the Supabase quickstart.
+          console.info('[Supabase] Connection test:', data[0])
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const checkAdmin = useCallback(async (current: Session | null) => {
     if (!supabase || !current) {
@@ -197,7 +223,7 @@ function App() {
   return (
     <main className={view === 'admin' ? 'app admin-app' : 'app'}>
       <AnimatePresence mode="wait" initial={false}>
-      {view === 'home' && <Landing key="home" onEnter={openTree} onNewYear={() => setView('newyear')} onAdmin={() => setView('admin')} />}
+      {view === 'home' && <Landing key="home" onEnter={openTree} onNewYear={() => setView('newyear')} onAdmin={() => setView('admin')} connectionStatus={supabaseConnectionStatus} />}
       {view === 'tree' && (
         <TreePage
           key="tree"
@@ -295,7 +321,7 @@ function App() {
   )
 }
 
-function Landing({ onEnter, onNewYear, onAdmin }: { onEnter: () => void; onNewYear: () => void; onAdmin: () => void }) {
+function Landing({ onEnter, onNewYear, onAdmin, connectionStatus }: { onEnter: () => void; onNewYear: () => void; onAdmin: () => void; connectionStatus: 'checking' | 'connected' | 'not-configured' }) {
   return (
     <motion.section className="landing" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .32 }}>
       <Snow />
@@ -323,6 +349,7 @@ function Landing({ onEnter, onNewYear, onAdmin }: { onEnter: () => void; onNewYe
       </div>
       <div className="landing-bottom" id="story">
         <div className="season-note"><span className="note-line" /> A place for every hope, every hello, every heart.</div>
+        {connectionStatus === 'connected' && <div className="supabase-live-status"><span /> Supabase connected</div>}
         <Footer onAdmin={onAdmin} />
       </div>
     </motion.section>

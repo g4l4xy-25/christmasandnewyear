@@ -18,6 +18,10 @@ Without Supabase environment variables, the app renders a read-only preview usin
 
 The New Year page stores each signed-in visitor's 2027 resolution in a private `resolutions` table. RLS allows only that author and the authorized admin to read the words. The public `public_resolution_stars` view exposes only generated star coordinates and visual attributes—never text, identity, record IDs, or submission timestamps. A database trigger generates and preserves each star's position and broadcasts a refresh notification. Visitors can revisit their own private resolutions; the admin can privately associate a constellation star with its resolution from the dashboard's **2027 resolutions** tab.
 
+## Supabase connection
+
+The hosted project URL and publishable key are configured in `.env` for local Vite development. `.env` is ignored by Git and must never contain a Supabase secret key or database password. The project currently includes the test `todos` table, the wishes/replies schema, resolution star schema, a private `adeep-private` Storage bucket, and an authenticated `health-check` Edge Function.
+
 ## Privacy design
 
 The public tree reads from `public_wishes`, which replaces anonymous display names with `Anonymous`. Direct public access to the private `wishes` and `wish_replies` tables is denied. Row Level Security restricts wish identity and reply content to the wish author and the authorized admin; the admin allow-list is managed in the database, not in frontend code. Replies record their recipient server-side for scoped realtime notifications. Anonymous display names are kept in the private table so Adeep can identify the author.

@@ -73,6 +73,7 @@ h1, h2, p { margin-top: 0; }
 .spark-a { top: 94px; left: 16%; }.spark-b { right: 12%; top: 175px; animation-delay: 1s; }
 @keyframes twinkle { 50% { transform: scale(.7) rotate(25deg); opacity: .4; } }
 .landing-bottom { max-width: 1320px; margin: 0 auto; padding: 0 60px; position: relative; z-index: 2; }
+.supabase-live-status { position: absolute; right: 60px; bottom: 90px; display: flex; align-items: center; gap: 7px; color: #92a58f; font-size: 8px; letter-spacing: .04em; }.supabase-live-status span { width: 6px; height: 6px; border-radius: 50%; background: #79a66d; box-shadow: 0 0 8px rgba(121,166,109,.7); }
 .season-note { text-align: center; color: #829384; letter-spacing: .04em; font-family: 'Playfair Display', serif; font-style: italic; font-size: 13px; padding: 9px 0 24px; }
 .note-line { display: inline-block; vertical-align: middle; height: 1px; width: 30px; background: rgba(214,182,110,.4); margin-right: 11px; }
 .site-footer { min-height: 76px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid rgba(226, 218, 183, .1); color: #718578; position: relative; }
