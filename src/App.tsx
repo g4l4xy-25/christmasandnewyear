@@ -6,7 +6,7 @@ import {
   Settings2, ShieldCheck, Sparkles, Star, TreePine, X,
 } from 'lucide-react'
 import type { Session } from '@supabase/supabase-js'
-import { isSupabaseConfigured, supabase } from './lib/supabase'
+import { authRedirectUrl, isSupabaseConfigured, supabase } from './lib/supabase'
 import type { PrivateResolution, PrivateWish, PublicResolutionStar, PublicWish, TreeSettings, WishReply } from './lib/supabase'
 
 type View = 'home' | 'tree' | 'newyear' | 'admin'
@@ -72,6 +72,18 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(new Date(value))
 }
 
+async function ensureGuestSession(): Promise<Session> {
+  if (!supabase) throw new Error('Supabase is not connected.')
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+  if (sessionError) throw sessionError
+  if (session) return session
+
+  const { data, error } = await supabase.auth.signInAnonymously()
+  if (error) throw error
+  if (!data.session) throw new Error('Supabase did not return a guest session.')
+  return data.session
+}
+
 function App() {
   const [view, setView] = useState<View>('home')
   const [session, setSession] = useState<Session | null>(null)
@@ -83,7 +95,7 @@ function App() {
   const [settings, setSettings] = useState<TreeSettings>({ accepting_wishes: true, visitor_replies_enabled: false, ornament_style: 'classic' })
   const [toast, setToast] = useState<Toast | null>(null)
   const [selectedWish, setSelectedWish] = useState<PublicWish | null>(null)
-  const [modal, setModal] = useState<'wish' | 'signin' | 'admin-signin' | null>(null)
+  const [modal, setModal] = useState<'wish' | 'admin-signin' | 'admin-reset-password' | null>(null)
   const [isAdmin, setIsAdmin] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [delivery, setDelivery] = useState<string | null>(null)
@@ -157,10 +169,15 @@ function App() {
       setSession(data.session)
       void checkAdmin(data.session)
     })
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession)
-      if (nextSession) setModal(null)
-      void checkAdmin(nextSession)
+      if (event === 'PASSWORD_RECOVERY') {
+        setView('admin')
+        setModal('admin-reset-password')
+      } else if (nextSession) {
+        setModal(null)
+      }
+      window.setTimeout(() => void checkAdmin(nextSession), 0)
     })
     return () => listener.subscription.unsubscribe()
   }, [checkAdmin])
@@ -246,7 +263,6 @@ function App() {
           onHome={() => setView('home')}
           onAdd={() => {
             if (!settings.accepting_wishes) notify('The tree is taking a little rest from new wishes.', 'error')
-            else if (!session) setModal('signin')
             else setModal('wish')
           }}
           onSelect={setSelectedWish}
@@ -265,7 +281,6 @@ function App() {
           session={session}
           onBack={onHomeFromNewYear}
           onChristmas={() => setView('tree')}
-          onSignIn={() => setModal('admin-signin')}
           onRefreshStars={refreshResolutionStars}
           onNotify={notify}
         />
@@ -276,7 +291,7 @@ function App() {
           session={session}
           isAdmin={isAdmin}
           onBack={() => setView('tree')}
-          onSignIn={() => setModal('signin')}
+          onSignIn={() => setModal('admin-signin')}
           onNotify={notify}
           onRefresh={refreshWishes}
           onUpdateSettings={setSettings}
@@ -289,9 +304,16 @@ function App() {
             initialName={session?.user.email?.split('@')[0] || 'Guest'}
             onClose={() => setModal(null)}
             onSubmit={async (displayName, wish, anonymous) => {
-              if (!supabase || !session) return notify('Please sign in before adding a wish.', 'error')
+              if (!supabase) return notify('Supabase is not connected yet. Add the project keys to .env.', 'error')
+              let guestSession: Session
+              try {
+                guestSession = await ensureGuestSession()
+              } catch (error) {
+                const message = error instanceof Error ? error.message : 'Unknown error'
+                return notify(`Could not start a guest session: ${message}. Enable Anonymous Sign-Ins in Supabase Auth.`, 'error')
+              }
               const { error } = await supabase.from('wishes').insert({
-                user_id: session.user.id,
+                user_id: guestSession.user.id,
                 display_name: displayName,
                 wish,
                 is_anonymous: anonymous,
@@ -304,7 +326,6 @@ function App() {
             }}
           />
         )}
-        {modal === 'signin' && <SignInModal onClose={() => setModal(null)} onNotify={notify} />}
         {modal === 'admin-signin' && (
           <AdminSignInModal
             onClose={() => setModal(null)}
@@ -312,6 +333,18 @@ function App() {
             onSuccess={() => {
               setModal(null)
               setView('admin')
+            }}
+          />
+        )}
+        {modal === 'admin-reset-password' && (
+          <AdminResetPasswordModal
+            session={session}
+            onClose={() => setModal(null)}
+            onNotify={notify}
+            onSuccess={() => {
+              setModal(null)
+              setView('admin')
+              notify('Your admin password has been updated.')
             }}
           />
         )}
@@ -438,12 +471,12 @@ function TreePage({
         <a className="brand" href="#" onClick={(e) => e.preventDefault()}><span className="brand-mark"><TreePine size={20} /></span> ADEEP'S <span className="brand-light">TREE</span></a>
         <div className="nav-actions">
           <button className="admin-link new-year-tree-link" onClick={onNewYear}><Sparkles size={14} /> 2027</button>
-          {session ? (
+          {session && (
             <>
               <button className="icon-button notification-button" onClick={onClearUnread} aria-label="Notifications" title={unread ? `${unread} new replies` : 'Notifications'}><Bell size={17} />{unread > 0 && <span className="notification-dot" />}</button>
-              <button className="icon-button" onClick={onSignOut} title="Sign out"><LogOut size={17} /></button>
+              {isAdmin && <button className="icon-button" onClick={onSignOut} title="Sign out"><LogOut size={17} /></button>}
             </>
-          ) : null}
+          )}
           <button className={`nav-gear-button ${isAdmin ? 'admin-gear-button' : ''}`} onClick={onAdmin} aria-label={isAdmin ? 'Open admin dashboard' : 'Admin access'} title={isAdmin ? 'Admin dashboard' : 'Admin access'}><Settings2 size={17} /></button>
         </div>
       </header>
@@ -494,13 +527,12 @@ function TreePage({
 }
 
 function NewYearPage({
-  stars, session, onBack, onChristmas, onSignIn, onRefreshStars, onNotify,
+  stars, session, onBack, onChristmas, onRefreshStars, onNotify,
 }: {
   stars: PublicResolutionStar[]
   session: Session | null
   onBack: () => void
   onChristmas: () => void
-  onSignIn: () => void
   onRefreshStars: () => Promise<void>
   onNotify: (text: string, kind?: Toast['kind']) => void
 }) {
@@ -510,12 +542,16 @@ function NewYearPage({
   const [fireworksPulse, setFireworksPulse] = useState(0)
   const [showMine, setShowMine] = useState(false)
   const submitResolution = async (resolution: string) => {
-    if (!supabase || !session) {
-      onNotify('Sign in to plant your resolution star.', 'error')
-      return
+    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
+    let guestSession: Session
+    try {
+      guestSession = await ensureGuestSession()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return onNotify(`Could not start a guest session: ${message}. Enable Anonymous Sign-Ins in Supabase Auth.`, 'error')
     }
     const { data: star, error } = await supabase.from('resolutions')
-      .insert({ user_id: session.user.id, resolution })
+      .insert({ user_id: guestSession.user.id, resolution })
       .select('star_x,star_y')
       .single()
     if (error) {
@@ -544,7 +580,7 @@ function NewYearPage({
         <div className="newyear-divider"><span /> ✦ <span /></div>
         <p className="newyear-tagline">One wish. One star. One new beginning.</p>
         <p className="newyear-description">A quiet promise to yourself, set among a thousand lights.<br />Your words stay yours. Only your star joins the sky.</p>
-        <button className="resolution-cta" onClick={() => session ? setShowSubmit(true) : onSignIn()}>
+        <button className="resolution-cta" onClick={() => setShowSubmit(true)}>
           <Sparkles size={16} /> Plant your resolution star <ArrowRight size={16} />
         </button>
         <div className="star-count"><span className="star-count-symbol">✦</span><strong>{stars.length.toLocaleString()}</strong> {stars.length === 1 ? 'resolution star' : 'resolution stars'} in the constellation</div>
@@ -552,7 +588,9 @@ function NewYearPage({
       </div>
       <div className="newyear-foot">
         <span>YOUR RESOLUTION IS NEVER SHOWN IN THE SKY</span>
-        <button onClick={() => setShowMine((visible) => !visible)} disabled={!session}><LockKeyhole size={13} /> {session ? (showMine ? 'Hide my resolutions' : 'My private resolutions') : 'Sign in to revisit yours'}</button>
+        {session
+          ? <button onClick={() => setShowMine((visible) => !visible)}><LockKeyhole size={13} /> {showMine ? 'Hide my resolutions' : 'My private resolutions'}</button>
+          : <span className="private-resolution-note"><LockKeyhole size={13} /> Plant a star to revisit your resolutions on this device</span>}
       </div>
       {showMine && session && <MyResolutions userId={session.user.id} onNotify={onNotify} />}
       {showSubmit && <ResolutionModal onClose={() => setShowSubmit(false)} onSubmit={submitResolution} />}
@@ -927,46 +965,19 @@ function WishModal({ initialName, onClose, onSubmit }: { initialName: string; on
       <form className="wish-form" onSubmit={(event) => void submit(event)}>
         {!anonymous && <label>Your name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={50} placeholder="What should we call you?" autoFocus /></label>}
         <label>Your Christmas wish<textarea value={wish} onChange={(e) => setWish(e.target.value)} maxLength={280} rows={4} placeholder="A hope, a dream, a little something for the season..." required /><span className="char-count">{wish.length}/280</span></label>
-        <label className="anonymous-toggle"><span className="toggle-copy"><strong>Post Anonymously</strong><small>Your identity stays private, even on the tree.</small></span><input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} /><span className="toggle-track" /></label>
+        <label className="anonymous-toggle"><span className="toggle-copy"><strong>Post Anonymously</strong><small>Your name stays off the public tree.</small></span><input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} /><span className="toggle-track" /></label>
         {error && <div className="form-error">{error}</div>}
         <button className="submit-wish" disabled={sending || wish.trim().length < 8}>{sending ? 'Sending your wish...' : <>Send it to the tree <ArrowRight size={16} /></>}</button>
       </form>
-      <div className="modal-privacy"><LockKeyhole size={12} /> Your identity is only visible to you and Adeep</div>
+      <div className="modal-privacy"><LockKeyhole size={12} /> {anonymous ? 'Your name is hidden on the tree; no email is collected' : 'Your display name is public; no email is collected'}</div>
     </Modal>
   )
-}
-
-function SignInModal({ onClose, onNotify }: { onClose: () => void; onNotify: (text: string, kind?: Toast['kind']) => void }) {
-  const [email, setEmail] = useState('')
-  const [sent, setSent] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
-    setBusy(true)
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}` } })
-    setBusy(false)
-    if (error) onNotify(`Could not send sign-in link: ${error.message}`, 'error')
-    else setSent(true)
-  }
-  return <Modal onClose={onClose}>
-    <div className="modal-top-icon"><Mail size={23} /></div>
-    <div className="modal-eyebrow">YOUR WISH, YOUR LITTLE CORNER</div>
-    <h2>{sent ? <>Check your <em>inbox.</em></> : <>A little sign-in <em>magic.</em></>}</h2>
-    {sent ? <p className="modal-intro">We sent a secure sign-in link to <strong>{email}</strong>. Follow it, then come back to add your wish.</p> : <>
-      <p className="modal-intro">Sign in with a secure email link so your wish and any replies stay yours.</p>
-      <form className="wish-form" onSubmit={(event) => void submit(event)}>
-        <label>Email address<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required autoFocus /></label>
-        <button className="submit-wish" disabled={busy}>{busy ? 'Sending link...' : <>Email me a sign-in link <ArrowRight size={16} /></>}</button>
-      </form>
-    </>}
-    <div className="modal-privacy"><LockKeyhole size={12} /> Your email is never shown on the public tree</div>
-  </Modal>
 }
 
 function AdminSignInModal({ onClose, onNotify, onSuccess }: { onClose: () => void; onNotify: (text: string, kind?: Toast['kind']) => void; onSuccess: () => void }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  const [resetSent, setResetSent] = useState(false)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -995,6 +1006,17 @@ function AdminSignInModal({ onClose, onNotify, onSuccess }: { onClose: () => voi
     onSuccess()
   }
 
+  const sendPasswordReset = async () => {
+    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
+    setBusy(true)
+    const { error } = await supabase.auth.resetPasswordForEmail(ADMIN_EMAIL, {
+      redirectTo: authRedirectUrl,
+    })
+    setBusy(false)
+    if (error) return onNotify(`Could not send a password reset link: ${error.message}`, 'error')
+    setResetSent(true)
+  }
+
   return <Modal onClose={onClose}>
     <div className="modal-top-icon"><Settings2 size={23} /></div>
     <div className="modal-eyebrow">ADMIN ACCESS ONLY</div>
@@ -1005,7 +1027,62 @@ function AdminSignInModal({ onClose, onNotify, onSuccess }: { onClose: () => voi
       <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required autoFocus /></label>
       <button className="submit-wish" disabled={busy || !password}>{busy ? 'Signing in...' : <>Sign in securely <ArrowRight size={16} /></>}</button>
     </form>
+    {resetSent
+      ? <p className="password-reset-message">If the admin account can receive email, a password reset link is on its way to <strong>{ADMIN_EMAIL}</strong>.</p>
+      : <button className="modal-text-button" type="button" onClick={() => void sendPasswordReset()} disabled={busy}>Forgot your password?</button>}
     <div className="modal-privacy"><LockKeyhole size={12} /> Admin access is checked by Supabase before the dashboard opens</div>
+  </Modal>
+}
+
+function AdminResetPasswordModal({ session, onClose, onNotify, onSuccess }: { session: Session | null; onClose: () => void; onNotify: (text: string, kind?: Toast['kind']) => void; onSuccess: () => void }) {
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const isAdminAccount = session?.user.email?.toLowerCase() === ADMIN_EMAIL
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
+    if (!isAdminAccount) return onNotify('This password reset link is not for the admin account.', 'error')
+    if (password !== confirmPassword) return onNotify('The passwords do not match.', 'error')
+
+    setBusy(true)
+    const { data, error } = await supabase.auth.updateUser({ password })
+    if (error || !data.user) {
+      setBusy(false)
+      return onNotify(`Could not update the password: ${error?.message ?? 'No user was returned.'}`, 'error')
+    }
+
+    const { data: marker, error: markerError } = await supabase
+      .from('admin_users')
+      .select('user_id')
+      .eq('user_id', data.user.id)
+      .maybeSingle()
+    setBusy(false)
+    if (markerError) {
+      await supabase.auth.signOut()
+      return onNotify(`Could not verify admin access: ${markerError.message}`, 'error')
+    }
+    if (!marker) {
+      await supabase.auth.signOut()
+      return onNotify('This account is not authorized for the admin dashboard.', 'error')
+    }
+    onSuccess()
+  }
+
+  return <Modal onClose={onClose}>
+    <div className="modal-top-icon"><LockKeyhole size={23} /></div>
+    <div className="modal-eyebrow">ADMIN PASSWORD RESET</div>
+    <h2>Choose a new <em>password.</em></h2>
+    {isAdminAccount ? <>
+      <p className="modal-intro">Set a new password for {ADMIN_EMAIL}.</p>
+      <form className="wish-form" onSubmit={(event) => void submit(event)}>
+        <label>New password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={8} required autoFocus /></label>
+        <label>Confirm new password<input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} required /></label>
+        <button className="submit-wish" disabled={busy || password.length < 8 || !confirmPassword}>{busy ? 'Updating password...' : <>Update password <ArrowRight size={16} /></>}</button>
+      </form>
+    </> : <p className="modal-intro">This recovery session is not for the configured admin account. Request a new reset link from the admin sign-in screen.</p>}
+    <div className="modal-privacy"><LockKeyhole size={12} /> The dashboard remains protected by the admin allow-list</div>
   </Modal>
 }
 
@@ -1063,7 +1140,7 @@ function WishDetail({ wish, session, isAdmin, onClose, onNotify }: { wish: Publi
       {wish.has_admin_reply && <div className="replied-badge"><Mail size={14} /> Adeep replied 💌</div>}
       <div className="reply-section">
         <div className="reply-heading"><MessageCircle size={16} /><span>A little conversation</span></div>
-        {!session && wish.has_admin_reply && <p className="reply-private-note"><LockKeyhole size={13} /> Sign in as the wish's author to read its private reply.</p>}
+        {!session && wish.has_admin_reply && <p className="reply-private-note"><LockKeyhole size={13} /> This private reply is only visible to the wish's author in their original browser session.</p>}
         {loading && <p className="reply-muted">Opening the little notes...</p>}
         {replies.map((reply) => <div className={`reply-card ${reply.author_id === session?.user.id ? 'own-reply' : ''}`} key={reply.id}><div>{reply.author_id === session?.user.id ? 'You' : 'Adeep'} <span>{formatDate(reply.created_at)}</span></div><p>{reply.body}</p></div>)}
         {!loading && replies.length === 0 && wish.has_admin_reply && !isOwner && !isAdmin && session && <p className="reply-private-note"><LockKeyhole size={13} /> Replies are just for Adeep and the person who made this wish.</p>}
