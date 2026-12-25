@@ -1,7 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
-  ArrowDown, ArrowLeft, ArrowRight, Bell, Check, ChevronDown, Gift,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Bell, Check, ChevronDown, Gift, Globe,
   Heart, LockKeyhole, LogIn, LogOut, Mail, MessageCircle, Plus, Search,
   Settings2, ShieldCheck, Sparkles, Star, TreePine, X,
 } from 'lucide-react'
@@ -12,6 +12,8 @@ import type { PrivateResolution, PrivateWish, PublicResolutionStar, PublicWish, 
 type View = 'home' | 'tree' | 'newyear' | 'admin'
 type Toast = { text: string; kind: 'success' | 'error' }
 type ResolutionArrivalInfo = { resolution: string; x: number; y: number }
+
+const ADMIN_EMAIL = 'adeepmohanty69@gmail.com'
 
 const sampleWishes: PublicWish[] = [
   { id: 'sample-1', display_name: 'Maya', wish: 'A slow morning, a warm cup of chai, and everyone I love around the table.', created_at: '2026-12-24T17:15:00Z', has_admin_reply: true },
@@ -81,7 +83,7 @@ function App() {
   const [settings, setSettings] = useState<TreeSettings>({ accepting_wishes: true, visitor_replies_enabled: false, ornament_style: 'classic' })
   const [toast, setToast] = useState<Toast | null>(null)
   const [selectedWish, setSelectedWish] = useState<PublicWish | null>(null)
-  const [modal, setModal] = useState<'wish' | 'signin' | null>(null)
+  const [modal, setModal] = useState<'wish' | 'signin' | 'admin-signin' | null>(null)
   const [isAdmin, setIsAdmin] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [delivery, setDelivery] = useState<string | null>(null)
@@ -217,13 +219,18 @@ function App() {
     window.scrollTo({ top: 0, behavior: reducedMotion ? 'instant' : 'smooth' })
   }
 
+  const openAdmin = () => {
+    setView('admin')
+    if (!isAdmin) setModal('admin-signin')
+  }
+
   const onHomeFromNewYear = () => setView('home')
   const visibleWishes = useMemo(() => wishes, [wishes])
 
   return (
     <main className={view === 'admin' ? 'app admin-app' : 'app'}>
       <AnimatePresence mode="wait" initial={false}>
-      {view === 'home' && <Landing key="home" onEnter={openTree} onNewYear={() => setView('newyear')} onAdmin={() => setView('admin')} connectionStatus={supabaseConnectionStatus} />}
+      {view === 'home' && <Landing key="home" onEnter={openTree} onNewYear={() => setView('newyear')} onAdmin={openAdmin} connectionStatus={supabaseConnectionStatus} />}
       {view === 'tree' && (
         <TreePage
           key="tree"
@@ -243,8 +250,7 @@ function App() {
             else setModal('wish')
           }}
           onSelect={setSelectedWish}
-          onAdmin={() => setView('admin')}
-          onSignIn={() => setModal('signin')}
+          onAdmin={openAdmin}
           onSignOut={async () => {
             const { error } = await supabase?.auth.signOut() ?? { error: null }
             if (error) notify(error.message, 'error')
@@ -259,7 +265,7 @@ function App() {
           session={session}
           onBack={onHomeFromNewYear}
           onChristmas={() => setView('tree')}
-          onSignIn={() => setModal('signin')}
+          onSignIn={() => setModal('admin-signin')}
           onRefreshStars={refreshResolutionStars}
           onNotify={notify}
         />
@@ -299,6 +305,16 @@ function App() {
           />
         )}
         {modal === 'signin' && <SignInModal onClose={() => setModal(null)} onNotify={notify} />}
+        {modal === 'admin-signin' && (
+          <AdminSignInModal
+            onClose={() => setModal(null)}
+            onNotify={notify}
+            onSuccess={() => {
+              setModal(null)
+              setView('admin')
+            }}
+          />
+        )}
         {selectedWish && (
           <WishDetail
             wish={selectedWish}
@@ -327,7 +343,7 @@ function Landing({ onEnter, onNewYear, onAdmin, connectionStatus }: { onEnter: (
       <Snow />
       <header className="landing-nav">
         <a className="brand" href="#" onClick={(event) => event.preventDefault()}><span className="brand-mark"><TreePine size={20} /></span> ADEEP'S <span className="brand-light">TREE</span></a>
-        <div className="landing-nav-links"><button className="new-year-nav-link" onClick={onNewYear}><Sparkles size={14} /> 2027 Constellation</button><a className="nav-note" href="#story">A little Christmas corner <ArrowDown size={14} /></a></div>
+        <div className="landing-nav-links"><button className="new-year-nav-link" onClick={onNewYear}><Sparkles size={14} /> 2027 Constellation</button><a className="nav-note" href="#story">A little Christmas corner <ArrowDown size={14} /></a><button className="nav-gear-button" onClick={onAdmin} aria-label="Admin access" title="Admin access"><Settings2 size={17} /></button></div>
       </header>
       <div className="landing-scene">
         <div className="hero-copy">
@@ -347,6 +363,48 @@ function Landing({ onEnter, onNewYear, onAdmin, connectionStatus }: { onEnter: (
           <div className="floating-sparkle spark-b"><Star size={13} /></div>
         </div>
       </div>
+      <section className="community-section" aria-labelledby="community-title">
+        <motion.article
+          className="community-card"
+          initial={{ opacity: 0, y: 22 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: .25 }}
+          transition={{ duration: .55, ease: 'easeOut' }}
+        >
+          <div className="community-card-glow" aria-hidden="true" />
+          <div className="community-card-top">
+            <span className="community-kicker"><i /> COMMUNITY SPOTLIGHT</span>
+            <span className="community-rank">STAFF · 01</span>
+          </div>
+          <div className="community-content">
+            <div className="community-emblem" aria-hidden="true">
+              <span className="emblem-ring ring-outer" />
+              <span className="emblem-ring ring-inner" />
+              <span className="emblem-kanji">ア</span>
+              <Sparkles className="emblem-sparkle" size={17} />
+            </div>
+            <div className="community-copy">
+              <div className="community-role">A COMMUNITY FOR ANIME FANS</div>
+              <h2 id="community-title">H!ANIME</h2>
+              <div className="community-title-rule"><span /> HEAD ADMIN <span /></div>
+              <p>Find your next favorite, share the hype, and meet fellow fans in the H!Anime community.</p>
+            </div>
+          </div>
+          <div className="community-links">
+            <a className="community-link website-link" href="https://hianime.fm/" target="_blank" rel="noopener noreferrer">
+              <span className="community-link-icon"><Globe size={17} /></span>
+              <span className="community-link-copy"><small>EXPLORE THE SITE</small><strong>Visit Website</strong></span>
+              <ArrowUpRight className="community-link-arrow" size={16} aria-hidden="true" />
+            </a>
+            <a className="community-link discord-link" href="https://discord.gg/dxHsWV7yG" target="_blank" rel="noopener noreferrer">
+              <span className="community-link-icon"><DiscordMark /></span>
+              <span className="community-link-copy"><small>COME SAY HELLO</small><strong>Join Discord Server</strong></span>
+              <ArrowUpRight className="community-link-arrow" size={16} aria-hidden="true" />
+            </a>
+          </div>
+          <div className="community-card-footer"><span>H!ANIME COMMUNITY</span><span className="community-footer-dot">✦</span><span>WATCH · CONNECT · REPEAT</span></div>
+        </motion.article>
+      </section>
       <div className="landing-bottom" id="story">
         <div className="season-note"><span className="note-line" /> A place for every hope, every hello, every heart.</div>
         {connectionStatus === 'connected' && <div className="supabase-live-status"><span /> Supabase connected</div>}
@@ -356,11 +414,21 @@ function Landing({ onEnter, onNewYear, onAdmin, connectionStatus }: { onEnter: (
   )
 }
 
+function DiscordMark() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
+      <path d="M7.2 6.4a15 15 0 0 1 3-.9l.4.8a12 12 0 0 1 2.8 0l.4-.8a15 15 0 0 1 3 .9c1.9 2.8 2.5 5.5 2.2 8.2a12 12 0 0 1-3.7 1.9l-.8-1.3c.5-.2 1-.5 1.4-.8-2.7 1.2-5.7 1.2-8.4 0 .4.3.9.6 1.4.8l-.8 1.3a12 12 0 0 1-3.7-1.9c-.4-3 .2-5.7 2.8-8.2Z" fill="currentColor" />
+      <circle cx="9.4" cy="11.4" r="1" fill="#17121f" />
+      <circle cx="14.6" cy="11.4" r="1" fill="#17121f" />
+    </svg>
+  )
+}
+
 function TreePage({
-  wishes, settings, session, isAdmin, zoom, setZoom, unread, onClearUnread, onNewYear, onHome, onAdd, onSelect, onAdmin, onSignIn, onSignOut,
+  wishes, settings, session, isAdmin, zoom, setZoom, unread, onClearUnread, onNewYear, onHome, onAdd, onSelect, onAdmin, onSignOut,
 }: {
   wishes: PublicWish[]; settings: TreeSettings; session: Session | null; isAdmin: boolean; zoom: number; setZoom: (v: number) => void; unread: number
-  onClearUnread: () => void; onNewYear: () => void; onHome: () => void; onAdd: () => void; onSelect: (wish: PublicWish) => void; onAdmin: () => void; onSignIn: () => void; onSignOut: () => void
+  onClearUnread: () => void; onNewYear: () => void; onHome: () => void; onAdd: () => void; onSelect: (wish: PublicWish) => void; onAdmin: () => void; onSignOut: () => void
 }) {
   return (
     <motion.section className={`tree-page tree-style-${settings.ornament_style}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .32 }}>
@@ -373,10 +441,10 @@ function TreePage({
           {session ? (
             <>
               <button className="icon-button notification-button" onClick={onClearUnread} aria-label="Notifications" title={unread ? `${unread} new replies` : 'Notifications'}><Bell size={17} />{unread > 0 && <span className="notification-dot" />}</button>
-              {isAdmin && <button className="admin-link" onClick={onAdmin}><ShieldCheck size={15} /> Admin</button>}
               <button className="icon-button" onClick={onSignOut} title="Sign out"><LogOut size={17} /></button>
             </>
-          ) : <button className="signin-link" onClick={onSignIn}><LogIn size={15} /> Sign in</button>}
+          ) : null}
+          <button className={`nav-gear-button ${isAdmin ? 'admin-gear-button' : ''}`} onClick={onAdmin} aria-label={isAdmin ? 'Open admin dashboard' : 'Admin access'} title={isAdmin ? 'Admin dashboard' : 'Admin access'}><Settings2 size={17} /></button>
         </div>
       </header>
       <div className="tree-heading">
@@ -876,7 +944,7 @@ function SignInModal({ onClose, onNotify }: { onClose: () => void; onNotify: (te
     event.preventDefault()
     if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
     setBusy(true)
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin } })
+    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}` } })
     setBusy(false)
     if (error) onNotify(`Could not send sign-in link: ${error.message}`, 'error')
     else setSent(true)
@@ -893,6 +961,51 @@ function SignInModal({ onClose, onNotify }: { onClose: () => void; onNotify: (te
       </form>
     </>}
     <div className="modal-privacy"><LockKeyhole size={12} /> Your email is never shown on the public tree</div>
+  </Modal>
+}
+
+function AdminSignInModal({ onClose, onNotify, onSuccess }: { onClose: () => void; onNotify: (text: string, kind?: Toast['kind']) => void; onSuccess: () => void }) {
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
+    setBusy(true)
+    const { data, error } = await supabase.auth.signInWithPassword({ email: ADMIN_EMAIL, password })
+    if (error || !data.user) {
+      setBusy(false)
+      return onNotify('Admin sign-in failed. Check the email and password, then try again.', 'error')
+    }
+
+    const { data: marker, error: markerError } = await supabase
+      .from('admin_users')
+      .select('user_id')
+      .eq('user_id', data.user.id)
+      .maybeSingle()
+    setBusy(false)
+    if (markerError) {
+      await supabase.auth.signOut()
+      return onNotify(`Could not verify admin access: ${markerError.message}`, 'error')
+    }
+    if (!marker) {
+      await supabase.auth.signOut()
+      return onNotify('This account is not authorized for the admin dashboard.', 'error')
+    }
+    onSuccess()
+  }
+
+  return <Modal onClose={onClose}>
+    <div className="modal-top-icon"><Settings2 size={23} /></div>
+    <div className="modal-eyebrow">ADMIN ACCESS ONLY</div>
+    <h2>Welcome <em>back, Adeep.</em></h2>
+    <p className="modal-intro">Sign in to open your private dashboard.</p>
+    <form className="wish-form" onSubmit={(event) => void submit(event)}>
+      <label>Email address<input type="email" value={ADMIN_EMAIL} readOnly /></label>
+      <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required autoFocus /></label>
+      <button className="submit-wish" disabled={busy || !password}>{busy ? 'Signing in...' : <>Sign in securely <ArrowRight size={16} /></>}</button>
+    </form>
+    <div className="modal-privacy"><LockKeyhole size={12} /> Admin access is checked by Supabase before the dashboard opens</div>
   </Modal>
 }
 
@@ -1043,7 +1156,7 @@ function AdminPage({ session, isAdmin, onBack, onSignIn, onNotify, onRefresh, on
       <Snow />
       <header className="admin-nav"><button className="back-button" onClick={onBack}><ArrowLeft size={16} /> Return to tree</button><div className="admin-brand"><ShieldCheck size={17} /> ADEEP'S TREE <span>/ ADMIN</span></div><span className="secure-label"><LockKeyhole size={13} /> SECURE SPACE</span></header>
       {!session ? <div className="admin-gate"><div className="modal-top-icon"><LockKeyhole /></div><div className="modal-eyebrow">RESTRICTED ACCESS</div><h1>This little corner<br /><em>is just for Adeep.</em></h1><p>Sign in with your authorized admin account to open the dashboard.</p><button className="primary-button" onClick={onSignIn}><LogIn size={16} /> Sign in securely</button></div>
-        : !isAdmin ? <div className="admin-gate"><div className="modal-top-icon"><ShieldCheck /></div><div className="modal-eyebrow">ADMIN ACCESS ONLY</div><h1>You're not on<br /><em>the guest list.</em></h1><p>This account does not have admin access. Your wishes remain private and safe.</p><button className="back-button" onClick={onBack}><ArrowLeft size={16} /> Back to the tree</button></div>
+        : !isAdmin ? <div className="admin-gate"><div className="modal-top-icon"><ShieldCheck /></div><div className="modal-eyebrow">ADMIN ACCESS ONLY</div><h1>You're not on<br /><em>the guest list.</em></h1><p>This account does not have admin access. Your wishes remain private and safe.</p><button className="primary-button" onClick={onSignIn}><LogIn size={16} /> Switch to admin account</button><button className="back-button" onClick={onBack}><ArrowLeft size={16} /> Back to the tree</button></div>
         : <div className="dashboard">
           <div className="dashboard-heading"><div><div className="eyebrow"><span /> YOUR LITTLE CONTROL ROOM</div><h1>Good evening, <em>Adeep.</em></h1><p>The tree is looking lovely. Here's what the season is bringing.</p></div><button className={`accept-toggle ${accepting ? 'is-on' : ''}`} onClick={() => void toggleAccepting()}><span className="accept-dot" /> {accepting ? 'Accepting wishes' : 'Wishes paused'} <ChevronDown size={14} /></button></div>
           <div className="stats-grid">
