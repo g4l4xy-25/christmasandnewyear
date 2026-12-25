@@ -30,4 +30,6 @@ The public tree reads from `public_wishes`, which replaces anonymous display nam
 
 The `Deploy to GitHub Pages` workflow builds the app with the repository base path and deploys it to `https://g4l4xy-25.github.io/christmasandnewyear/`. It uses the Supabase URL and publishable key supplied at build time; publishable keys are intended for browser apps, while private access remains enforced by database grants and RLS.
 
-The app sends admin password-recovery links only to `https://g4l4xy-25.github.io/christmasandnewyear/`; guest wish and resolution submissions don't send sign-in links. Add that exact URL to Supabase Auth's allowed redirect URLs and set it as the Supabase Site URL.
+The app requests admin password recovery through Supabase Auth; guest wish and resolution submissions don't send sign-in links. Keep `https://g4l4xy-25.github.io/christmasandnewyear/` as the Supabase Site URL and allowed redirect URL for recovery callbacks.
+
+For admin recovery, configure the Supabase Auth **Reset password** email template to include `{{ .Token }}` as a six-digit code. After requesting a code at **Admin access → Forgot your password?**, select **Enter recovery code** in that same dialog. The app verifies the newest code with Supabase before showing the new-password form.

@@ -334,6 +334,7 @@ function App() {
           <AdminSignInModal
             onClose={() => setModal(null)}
             onNotify={notify}
+            onStartRecoveryCode={() => setModal('admin-reset-password')}
             onSuccess={() => {
               setModal(null)
               setView('admin')
@@ -343,6 +344,7 @@ function App() {
         {modal === 'admin-reset-password' && (
           <AdminResetPasswordModal
             session={session}
+            onSessionChange={setSession}
             onClose={() => setModal(null)}
             onNotify={notify}
             onSuccess={() => {
@@ -978,7 +980,7 @@ function WishModal({ initialName, onClose, onSubmit }: { initialName: string; on
   )
 }
 
-function AdminSignInModal({ onClose, onNotify, onSuccess }: { onClose: () => void; onNotify: (text: string, kind?: Toast['kind']) => void; onSuccess: () => void }) {
+function AdminSignInModal({ onClose, onNotify, onStartRecoveryCode, onSuccess }: { onClose: () => void; onNotify: (text: string, kind?: Toast['kind']) => void; onStartRecoveryCode: () => void; onSuccess: () => void }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [resetSent, setResetSent] = useState(false)
@@ -1032,17 +1034,44 @@ function AdminSignInModal({ onClose, onNotify, onSuccess }: { onClose: () => voi
       <button className="submit-wish" disabled={busy || !password}>{busy ? 'Signing in...' : <>Sign in securely <ArrowRight size={16} /></>}</button>
     </form>
     {resetSent
-      ? <p className="password-reset-message">If the admin account can receive email, a password reset link is on its way to <strong>{ADMIN_EMAIL}</strong>.</p>
+      ? <>
+          <p className="password-reset-message">A recovery code was sent to <strong>{ADMIN_EMAIL}</strong>. Use the newest email, then enter its code here.</p>
+          <button className="submit-wish" type="button" onClick={onStartRecoveryCode}>Enter recovery code <ArrowRight size={16} /></button>
+        </>
       : <button className="modal-text-button" type="button" onClick={() => void sendPasswordReset()} disabled={busy}>Forgot your password?</button>}
     <div className="modal-privacy"><LockKeyhole size={12} /> Admin access is checked by Supabase before the dashboard opens</div>
   </Modal>
 }
 
-function AdminResetPasswordModal({ session, onClose, onNotify, onSuccess }: { session: Session | null; onClose: () => void; onNotify: (text: string, kind?: Toast['kind']) => void; onSuccess: () => void }) {
+function AdminResetPasswordModal({ session, onSessionChange, onClose, onNotify, onSuccess }: { session: Session | null; onSessionChange: (session: Session | null) => void; onClose: () => void; onNotify: (text: string, kind?: Toast['kind']) => void; onSuccess: () => void }) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [recoveryCode, setRecoveryCode] = useState('')
   const [busy, setBusy] = useState(false)
   const isAdminAccount = session?.user.email?.toLowerCase() === ADMIN_EMAIL
+
+  const verifyRecoveryCode = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
+
+    const token = recoveryCode.trim()
+    if (!/^\d{6}$/.test(token)) return onNotify('Enter the six-digit code from the newest recovery email.', 'error')
+
+    setBusy(true)
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: ADMIN_EMAIL,
+      token,
+      type: 'recovery',
+    })
+    setBusy(false)
+    if (error) return onNotify(`Could not verify the recovery code: ${error.message}`, 'error')
+    if (!data.session || data.user?.email?.toLowerCase() !== ADMIN_EMAIL) {
+      await supabase.auth.signOut()
+      return onNotify('The recovery code did not verify the admin account. Request a fresh code and use the newest email.', 'error')
+    }
+
+    onSessionChange(data.session)
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -1085,7 +1114,13 @@ function AdminResetPasswordModal({ session, onClose, onNotify, onSuccess }: { se
         <label>Confirm new password<input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} required /></label>
         <button className="submit-wish" disabled={busy || password.length < 8 || !confirmPassword}>{busy ? 'Updating password...' : <>Update password <ArrowRight size={16} /></>}</button>
       </form>
-    </> : <p className="modal-intro">This recovery session is not for the configured admin account. Request a new reset link from the admin sign-in screen.</p>}
+    </> : <>
+      <p className="modal-intro">Enter the six-digit code from the newest recovery email to verify the admin account.</p>
+      <form className="wish-form" onSubmit={(event) => void verifyRecoveryCode(event)}>
+        <label>Recovery code<input type="text" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoFocus /></label>
+        <button className="submit-wish" disabled={busy || !/^\d{6}$/.test(recoveryCode.trim())}>{busy ? 'Verifying code...' : <>Verify recovery code <ArrowRight size={16} /></>}</button>
+      </form>
+    </>}
     <div className="modal-privacy"><LockKeyhole size={12} /> The dashboard remains protected by the admin allow-list</div>
   </Modal>
 }
