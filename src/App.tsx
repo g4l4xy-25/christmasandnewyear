@@ -6,7 +6,7 @@ import {
   Settings2, ShieldCheck, Sparkles, Star, TreePine, X,
 } from 'lucide-react'
 import type { Session } from '@supabase/supabase-js'
-import { authRedirectUrl, isPasswordRecoveryRedirect, isSupabaseConfigured, supabase } from './lib/supabase'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
 import type { PrivateResolution, PrivateWish, PublicResolutionStar, PublicWish, TreeSettings, WishReply } from './lib/supabase'
 
 type View = 'home' | 'tree' | 'newyear' | 'admin'
@@ -95,7 +95,7 @@ function App() {
   const [settings, setSettings] = useState<TreeSettings>({ accepting_wishes: true, visitor_replies_enabled: false, ornament_style: 'classic' })
   const [toast, setToast] = useState<Toast | null>(null)
   const [selectedWish, setSelectedWish] = useState<PublicWish | null>(null)
-  const [modal, setModal] = useState<'wish' | 'admin-signin' | 'admin-reset-password' | null>(null)
+  const [modal, setModal] = useState<'wish' | 'admin-signin' | null>(null)
   const [isAdmin, setIsAdmin] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [delivery, setDelivery] = useState<string | null>(null)
@@ -156,19 +156,9 @@ function App() {
     void supabase.auth.getSession().then(({ data }) => {
       setSession(data.session)
       void checkAdmin(data.session)
-      if (isPasswordRecoveryRedirect) {
-        setView('admin')
-        setModal('admin-reset-password')
-      }
     })
-    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
-      if (event === 'PASSWORD_RECOVERY') {
-        setView('admin')
-        setModal('admin-reset-password')
-      } else if (event === 'SIGNED_IN') {
-        setModal((currentModal) => currentModal === 'admin-signin' ? null : currentModal)
-      }
       window.setTimeout(() => void checkAdmin(nextSession), 0)
     })
     return () => listener.subscription.unsubscribe()
@@ -322,23 +312,9 @@ function App() {
           <AdminSignInModal
             onClose={() => setModal(null)}
             onNotify={notify}
-            onStartRecoveryCode={() => setModal('admin-reset-password')}
             onSuccess={() => {
               setModal(null)
               setView('admin')
-            }}
-          />
-        )}
-        {modal === 'admin-reset-password' && (
-          <AdminResetPasswordModal
-            session={session}
-            onSessionChange={setSession}
-            onClose={() => setModal(null)}
-            onNotify={notify}
-            onSuccess={() => {
-              setModal(null)
-              setView('admin')
-              notify('Your admin password has been updated.')
             }}
           />
         )}
@@ -969,19 +945,57 @@ function WishModal({ initialName, onClose, onSubmit }: { initialName: string; on
   )
 }
 
-function AdminSignInModal({ onClose, onNotify, onStartRecoveryCode, onSuccess }: { onClose: () => void; onNotify: (text: string, kind?: Toast['kind']) => void; onStartRecoveryCode: () => void; onSuccess: () => void }) {
-  const [password, setPassword] = useState('')
+function AdminSignInModal({ onClose, onNotify, onSuccess }: { onClose: () => void; onNotify: (text: string, kind?: Toast['kind']) => void; onSuccess: () => void }) {
+  const [code, setCode] = useState('')
+  const [codeSent, setCodeSent] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [resetSent, setResetSent] = useState(false)
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
+  const requestCode = async () => {
     if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
     setBusy(true)
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({ email: ADMIN_EMAIL, password })
-      if (error || !data.user) {
-        onNotify('Admin sign-in failed. Check the email and password, then try again.', 'error')
+      const { error } = await supabase.auth.signInWithOtp({
+        email: ADMIN_EMAIL,
+        options: { shouldCreateUser: false },
+      })
+      if (error) {
+        onNotify(`Could not send an admin sign-in code: ${error.message}`, 'error')
+        return
+      }
+      setCode('')
+      setCodeSent(true)
+      onNotify(`A one-time sign-in code was sent to ${ADMIN_EMAIL}.`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unexpected sign-in code request error.'
+      onNotify(`Could not send an admin sign-in code: ${message}`, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const verifyCode = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
+
+    const token = code.trim()
+    if (!/^\d{8}$/.test(token)) return onNotify('Enter the 8-digit code from the newest sign-in email.', 'error')
+
+    setBusy(true)
+    try {
+      const { data, error } = await supabase.auth.verifyOtp({
+        email: ADMIN_EMAIL,
+        token,
+        type: 'email',
+      })
+      if (error) {
+        setCode('')
+        onNotify(`Could not verify the sign-in code: ${error.message}`, 'error')
+        return
+      }
+      if (!data.session || data.user?.email?.toLowerCase() !== ADMIN_EMAIL) {
+        await supabase.auth.signOut()
+        setCode('')
+        onNotify('The code did not verify the admin account. Request a fresh code and use the newest email.', 'error')
         return
       }
 
@@ -1002,28 +1016,8 @@ function AdminSignInModal({ onClose, onNotify, onStartRecoveryCode, onSuccess }:
       }
       onSuccess()
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unexpected sign-in error.'
-      onNotify(`Admin sign-in could not be completed: ${message}`, 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const sendPasswordReset = async () => {
-    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
-    setBusy(true)
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(ADMIN_EMAIL, {
-        redirectTo: authRedirectUrl,
-      })
-      if (error) {
-        onNotify(`Could not request a recovery code: ${error.message}`, 'error')
-        return
-      }
-      setResetSent(true)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unexpected recovery request error.'
-      onNotify(`Could not request a recovery code: ${message}`, 'error')
+      const message = error instanceof Error ? error.message : 'Unexpected sign-in verification error.'
+      onNotify(`Could not verify the sign-in code: ${message}`, 'error')
     } finally {
       setBusy(false)
     }
@@ -1033,144 +1027,18 @@ function AdminSignInModal({ onClose, onNotify, onStartRecoveryCode, onSuccess }:
     <div className="modal-top-icon"><Settings2 size={23} /></div>
     <div className="modal-eyebrow">ADMIN ACCESS ONLY</div>
     <h2>Welcome <em>back, Adeep.</em></h2>
-    <p className="modal-intro">Sign in to open your private dashboard.</p>
-    <form className="wish-form" onSubmit={(event) => void submit(event)}>
+    <p className="modal-intro">Sign in to open your private dashboard with a one-time email code.</p>
+    <div className="wish-form">
       <label>Email address<input type="email" value={ADMIN_EMAIL} readOnly /></label>
-      <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required autoFocus /></label>
-      <button className="submit-wish" disabled={busy || !password}>{busy ? 'Signing in...' : <>Sign in securely <ArrowRight size={16} /></>}</button>
-    </form>
-    {resetSent
-      ? <>
-          <p className="password-reset-message">A recovery code was sent to <strong>{ADMIN_EMAIL}</strong>. Use the newest email, then enter its code here.</p>
-          <button className="submit-wish" type="button" onClick={onStartRecoveryCode}>Enter recovery code <ArrowRight size={16} /></button>
-        </>
-      : <button className="modal-text-button" type="button" onClick={() => void sendPasswordReset()} disabled={busy}>Forgot your password?</button>}
+    </div>
+    {codeSent ? <>
+      <form className="wish-form" onSubmit={(event) => void verifyCode(event)}>
+        <label>8-digit sign-in code<input type="text" value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{8}" minLength={8} maxLength={8} required autoFocus /></label>
+        <button className="submit-wish" disabled={busy || !/^\d{8}$/.test(code.trim())}>{busy ? 'Verifying code...' : <>Verify and sign in <ArrowRight size={16} /></>}</button>
+      </form>
+      <button className="modal-text-button" type="button" onClick={() => void requestCode()} disabled={busy}>Send a fresh code</button>
+    </> : <button className="submit-wish" type="button" onClick={() => void requestCode()} disabled={busy}>{busy ? 'Sending code...' : <>Send a one-time code <ArrowRight size={16} /></>}</button>}
     <div className="modal-privacy"><LockKeyhole size={12} /> Admin access is checked by Supabase before the dashboard opens</div>
-  </Modal>
-}
-
-function AdminResetPasswordModal({ session, onSessionChange, onClose, onNotify, onSuccess }: { session: Session | null; onSessionChange: (session: Session | null) => void; onClose: () => void; onNotify: (text: string, kind?: Toast['kind']) => void; onSuccess: () => void }) {
-  const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [recoveryCode, setRecoveryCode] = useState('')
-  const [busy, setBusy] = useState(false)
-  const isAdminAccount = session?.user.email?.toLowerCase() === ADMIN_EMAIL
-
-  const verifyRecoveryCode = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
-
-    const token = recoveryCode.trim()
-    if (!/^\d{6,8}$/.test(token)) return onNotify('Enter the recovery code from the newest recovery email.', 'error')
-
-    setBusy(true)
-    try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        email: ADMIN_EMAIL,
-        token,
-        type: 'recovery',
-      })
-      if (error) {
-        setRecoveryCode('')
-        onNotify(`Could not verify the recovery code: ${error.message}`, 'error')
-        return
-      }
-      if (!data.session || data.user?.email?.toLowerCase() !== ADMIN_EMAIL) {
-        await supabase.auth.signOut()
-        setRecoveryCode('')
-        onNotify('The recovery code did not verify the admin account. Request a fresh code and use the newest email.', 'error')
-        return
-      }
-
-      onSessionChange(data.session)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unexpected recovery verification error.'
-      onNotify(`Could not verify the recovery code: ${message}`, 'error')
-    } finally {
-      setBusy(false)
-    }
-
-  }
-
-  const requestFreshCode = async () => {
-    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
-    setBusy(true)
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(ADMIN_EMAIL, {
-        redirectTo: authRedirectUrl,
-      })
-      if (error) {
-        onNotify(`Could not request a fresh recovery code: ${error.message}`, 'error')
-        return
-      }
-      setRecoveryCode('')
-      onNotify('A fresh recovery code was requested. Use only the newest email.')
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unexpected recovery request error.'
-      onNotify(`Could not request a fresh recovery code: ${message}`, 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
-    if (!isAdminAccount) return onNotify('This password reset link is not for the admin account.', 'error')
-    if (password !== confirmPassword) return onNotify('The passwords do not match.', 'error')
-
-    setBusy(true)
-    try {
-      const { data, error } = await supabase.auth.updateUser({ password })
-      if (error || !data.user) {
-        onNotify(`Could not update the password: ${error?.message ?? 'No user was returned.'}`, 'error')
-        return
-      }
-
-      const { data: marker, error: markerError } = await supabase
-        .from('admin_users')
-        .select('user_id')
-        .eq('user_id', data.user.id)
-        .maybeSingle()
-      if (markerError) {
-        await supabase.auth.signOut()
-        onNotify(`Could not verify admin access: ${markerError.message}`, 'error')
-        return
-      }
-      if (!marker) {
-        await supabase.auth.signOut()
-        onNotify('This account is not authorized for the admin dashboard.', 'error')
-        return
-      }
-      onSuccess()
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unexpected password update error.'
-      onNotify(`Could not update the password: ${message}`, 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return <Modal onClose={onClose}>
-    <div className="modal-top-icon"><LockKeyhole size={23} /></div>
-    <div className="modal-eyebrow">ADMIN PASSWORD RESET</div>
-    <h2>Choose a new <em>password.</em></h2>
-    {isAdminAccount ? <>
-      <p className="modal-intro">Set a new password for {ADMIN_EMAIL}.</p>
-      <form className="wish-form" onSubmit={(event) => void submit(event)}>
-        <label>New password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={8} required autoFocus /></label>
-        <label>Confirm new password<input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} required /></label>
-        <button className="submit-wish" disabled={busy || password.length < 8 || !confirmPassword}>{busy ? 'Updating password...' : <>Update password <ArrowRight size={16} /></>}</button>
-      </form>
-    </> : <>
-      <p className="modal-intro">Enter the code from the newest recovery email to verify the admin account.</p>
-      <form className="wish-form" onSubmit={(event) => void verifyRecoveryCode(event)}>
-        <label>Recovery code<input type="text" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" minLength={6} maxLength={8} required autoFocus /></label>
-        <button className="submit-wish" disabled={busy || !/^\d{6,8}$/.test(recoveryCode.trim())}>{busy ? 'Verifying code...' : <>Verify recovery code <ArrowRight size={16} /></>}</button>
-      </form>
-      <button className="modal-text-button" type="button" onClick={() => void requestFreshCode()} disabled={busy}>Request a fresh code</button>
-    </>}
-    <div className="modal-privacy"><LockKeyhole size={12} /> The dashboard remains protected by the admin allow-list</div>
   </Modal>
 }
 

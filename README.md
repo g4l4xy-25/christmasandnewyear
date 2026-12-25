@@ -6,9 +6,9 @@ A responsive Christmas wish tree built with React, Vite, TypeScript, Tailwind CS
 
 1. Install Node.js 20+.
 2. Run `npm install`.
-3. Copy `.env.example` to `.env` and set `VITE_SUPABASE_ANON_KEY` to the project's public anon/publishable key from Supabase **Settings → API**. Auth links always redirect to the deployed site. The project URL is prefilled in this workspace's `.env`. Never put the PostgreSQL connection string, database password, or service-role key in the Vite app.
+3. Copy `.env.example` to `.env` and set `VITE_SUPABASE_ANON_KEY` to the project's public anon/publishable key from Supabase **Settings → API**. The project URL is prefilled in this workspace's `.env`. Never put the PostgreSQL connection string, database password, or service-role key in the Vite app.
 4. Apply the SQL files in `supabase/migrations/` in filename order. Apply the admin-account migration only after the Auth user exists.
-5. In Supabase Auth → Sign In / Providers, enable Anonymous Sign-Ins for guests and email/password sign-in for the admin, and set the minimum password length to 8 to match the reset form. Consider enabling CAPTCHA to limit automated guest account creation. In Auth → URL Configuration, set the Site URL to `https://g4l4xy-25.github.io/christmasandnewyear/` and add it to the allowed redirect URLs for admin password recovery.
+5. In Supabase Auth → Sign In / Providers, enable Anonymous Sign-Ins for guests and email OTP for the admin. Set the OTP length to 8. In Auth → Emails → Magic link or OTP, use `{{ .Token }}` in the email body and remove sign-in links so the admin receives a code. Consider enabling CAPTCHA to limit automated guest account creation.
 6. Create Adeep's account through Supabase Auth. The admin-account migration adds that existing account to `public.admin_users`. Never put the service-role key or admin password in this frontend.
 7. Run `npm run dev`; run `npm run build` for a production build.
 
@@ -32,6 +32,4 @@ The public views are explicit read-only projections; public roles cannot write t
 
 The `Deploy to GitHub Pages` workflow builds the app with the repository base path and deploys it to `https://g4l4xy-25.github.io/christmasandnewyear/`. It uses the Supabase URL and publishable key supplied at build time; publishable keys are intended for browser apps, while private access remains enforced by database grants and RLS.
 
-The app requests admin password recovery through Supabase Auth; guest wish and resolution submissions don't send sign-in links. Keep `https://g4l4xy-25.github.io/christmasandnewyear/` as the Supabase Site URL and allowed redirect URL for recovery callbacks.
-
-For admin recovery, configure the Supabase Auth **Reset password** email template to include `{{ .Token }}`. After requesting a code at **Admin access → Forgot your password?**, select **Enter recovery code** in that same dialog. The app accepts six- or eight-digit codes and verifies them with Supabase before showing the new-password form. If verification fails, request a fresh code from the recovery dialog and use only the newest email once.
+Admin sign-in is passwordless: **Admin access** sends a one-time email code, then verifies it with Supabase before checking the admin allow-list. The admin account must already exist; the app requests codes with account creation disabled. The project Auth configuration currently uses eight-digit codes. If a code expires or fails, request a fresh code and use only the newest email.
