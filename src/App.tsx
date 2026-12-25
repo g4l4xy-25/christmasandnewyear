@@ -1055,7 +1055,7 @@ function AdminResetPasswordModal({ session, onSessionChange, onClose, onNotify, 
     if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
 
     const token = recoveryCode.trim()
-    if (!/^\d{6}$/.test(token)) return onNotify('Enter the six-digit code from the newest recovery email.', 'error')
+    if (!/^\d{6,8}$/.test(token)) return onNotify('Enter the recovery code from the newest recovery email.', 'error')
 
     setBusy(true)
     const { data, error } = await supabase.auth.verifyOtp({
@@ -1115,10 +1115,10 @@ function AdminResetPasswordModal({ session, onSessionChange, onClose, onNotify, 
         <button className="submit-wish" disabled={busy || password.length < 8 || !confirmPassword}>{busy ? 'Updating password...' : <>Update password <ArrowRight size={16} /></>}</button>
       </form>
     </> : <>
-      <p className="modal-intro">Enter the six-digit code from the newest recovery email to verify the admin account.</p>
+      <p className="modal-intro">Enter the code from the newest recovery email to verify the admin account.</p>
       <form className="wish-form" onSubmit={(event) => void verifyRecoveryCode(event)}>
-        <label>Recovery code<input type="text" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoFocus /></label>
-        <button className="submit-wish" disabled={busy || !/^\d{6}$/.test(recoveryCode.trim())}>{busy ? 'Verifying code...' : <>Verify recovery code <ArrowRight size={16} /></>}</button>
+        <label>Recovery code<input type="text" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" minLength={6} maxLength={8} required autoFocus /></label>
+        <button className="submit-wish" disabled={busy || !/^\d{6,8}$/.test(recoveryCode.trim())}>{busy ? 'Verifying code...' : <>Verify recovery code <ArrowRight size={16} /></>}</button>
       </form>
     </>}
     <div className="modal-privacy"><LockKeyhole size={12} /> The dashboard remains protected by the admin allow-list</div>

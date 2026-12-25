@@ -32,4 +32,4 @@ The `Deploy to GitHub Pages` workflow builds the app with the repository base pa
 
 The app requests admin password recovery through Supabase Auth; guest wish and resolution submissions don't send sign-in links. Keep `https://g4l4xy-25.github.io/christmasandnewyear/` as the Supabase Site URL and allowed redirect URL for recovery callbacks.
 
-For admin recovery, configure the Supabase Auth **Reset password** email template to include `{{ .Token }}` as a six-digit code. After requesting a code at **Admin access → Forgot your password?**, select **Enter recovery code** in that same dialog. The app verifies the newest code with Supabase before showing the new-password form.
+For admin recovery, configure the Supabase Auth **Reset password** email template to include `{{ .Token }}`. After requesting a code at **Admin access → Forgot your password?**, select **Enter recovery code** in that same dialog. The app accepts six- or eight-digit codes and verifies them with Supabase before showing the new-password form.
