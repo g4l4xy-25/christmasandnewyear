@@ -178,8 +178,8 @@ function App() {
       if (event === 'PASSWORD_RECOVERY') {
         setView('admin')
         setModal('admin-reset-password')
-      } else if (nextSession) {
-        setModal(null)
+      } else if (event === 'SIGNED_IN') {
+        setModal((currentModal) => currentModal === 'admin-signin' ? null : currentModal)
       }
       window.setTimeout(() => void checkAdmin(nextSession), 0)
     })
