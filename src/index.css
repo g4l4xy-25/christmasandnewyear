@@ -103,6 +103,7 @@ h1, h2, p { margin-top: 0; }
 .community-link-arrow { flex: 0 0 auto; color: #9e8ca4; transition: transform .2s, color .2s; }.community-link:hover .community-link-arrow { transform: translate(2px, -2px); color: #f0badc; }
 .community-card-footer { display: flex; justify-content: center; align-items: center; gap: 10px; color: #766b7f; font-size: 6px; letter-spacing: .17em; padding-top: 15px; margin-top: 14px; border-top: 1px solid rgba(211, 190, 210, .1); }.community-footer-dot { color: #d8a76a; }
 .supabase-live-status { position: absolute; right: 60px; bottom: 90px; display: flex; align-items: center; gap: 7px; color: #92a58f; font-size: 8px; letter-spacing: .04em; }.supabase-live-status span { width: 6px; height: 6px; border-radius: 50%; background: #79a66d; box-shadow: 0 0 8px rgba(121,166,109,.7); }
+.supabase-live-status.error { color: #d7a095; }.supabase-live-status.error span { background: #c96a5b; box-shadow: 0 0 8px rgba(201,106,91,.7); }
 .season-note { text-align: center; color: #829384; letter-spacing: .04em; font-family: 'Playfair Display', serif; font-style: italic; font-size: 13px; padding: 9px 0 24px; }
 .note-line { display: inline-block; vertical-align: middle; height: 1px; width: 30px; background: rgba(214,182,110,.4); margin-right: 11px; }
 .site-footer { min-height: 76px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid rgba(226, 218, 183, .1); color: #718578; position: relative; }

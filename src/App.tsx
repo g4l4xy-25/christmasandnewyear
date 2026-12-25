@@ -87,9 +87,9 @@ async function ensureGuestSession(): Promise<Session> {
 function App() {
   const [view, setView] = useState<View>('home')
   const [session, setSession] = useState<Session | null>(null)
-  const [wishes, setWishes] = useState<PublicWish[]>(sampleWishes)
-  const [resolutionStars, setResolutionStars] = useState<PublicResolutionStar[]>(sampleResolutionStars)
-  const [supabaseConnectionStatus, setSupabaseConnectionStatus] = useState<'checking' | 'connected' | 'not-configured'>(
+  const [wishes, setWishes] = useState<PublicWish[]>(isSupabaseConfigured ? [] : sampleWishes)
+  const [resolutionStars, setResolutionStars] = useState<PublicResolutionStar[]>(isSupabaseConfigured ? [] : sampleResolutionStars)
+  const [supabaseConnectionStatus, setSupabaseConnectionStatus] = useState<'checking' | 'connected' | 'error' | 'not-configured'>(
     isSupabaseConfigured ? 'checking' : 'not-configured',
   )
   const [settings, setSettings] = useState<TreeSettings>({ accepting_wishes: true, visitor_replies_enabled: false, ornament_style: 'classic' })
@@ -101,19 +101,26 @@ function App() {
   const [delivery, setDelivery] = useState<string | null>(null)
   const [unread, setUnread] = useState(0)
   const reducedMotion = useReducedMotion()
+  const toastTimeoutRef = useRef<number | null>(null)
 
   const notify = useCallback((text: string, kind: Toast['kind'] = 'success') => {
+    if (toastTimeoutRef.current !== null) window.clearTimeout(toastTimeoutRef.current)
     setToast({ text, kind })
-    window.setTimeout(() => setToast(null), 4200)
+    toastTimeoutRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimeoutRef.current = null
+    }, 4200)
   }, [])
 
   const refreshWishes = useCallback(async () => {
     if (!supabase) return
     const { data, error } = await supabase.from('public_wishes').select('*').order('created_at', { ascending: false })
     if (error) {
+      setSupabaseConnectionStatus('error')
       notify(`Could not load wishes: ${error.message}`, 'error')
       return
     }
+    setSupabaseConnectionStatus('connected')
     setWishes(data ?? [])
   }, [notify])
 
@@ -127,27 +134,8 @@ function App() {
     setResolutionStars(data ?? [])
   }, [notify])
 
-  useEffect(() => {
-    if (!supabase) {
-      setSupabaseConnectionStatus('not-configured')
-      return
-    }
-    let active = true
-    void supabase
-      .from('todos')
-      .select('id,title')
-      .limit(1)
-      .then(({ data, error }) => {
-        if (!active) return
-        setSupabaseConnectionStatus(error ? 'not-configured' : 'connected')
-        if (data?.length) {
-          // Used as a startup connection check for the Supabase quickstart.
-          console.info('[Supabase] Connection test:', data[0])
-        }
-      })
-    return () => {
-      active = false
-    }
+  useEffect(() => () => {
+    if (toastTimeoutRef.current !== null) window.clearTimeout(toastTimeoutRef.current)
   }, [])
 
   const checkAdmin = useCallback(async (current: Session | null) => {
@@ -376,7 +364,7 @@ function App() {
   )
 }
 
-function Landing({ onEnter, onNewYear, onAdmin, connectionStatus }: { onEnter: () => void; onNewYear: () => void; onAdmin: () => void; connectionStatus: 'checking' | 'connected' | 'not-configured' }) {
+function Landing({ onEnter, onNewYear, onAdmin, connectionStatus }: { onEnter: () => void; onNewYear: () => void; onAdmin: () => void; connectionStatus: 'checking' | 'connected' | 'error' | 'not-configured' }) {
   return (
     <motion.section className="landing" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .32 }}>
       <Snow />
@@ -446,7 +434,8 @@ function Landing({ onEnter, onNewYear, onAdmin, connectionStatus }: { onEnter: (
       </section>
       <div className="landing-bottom" id="story">
         <div className="season-note"><span className="note-line" /> A place for every hope, every hello, every heart.</div>
-        {connectionStatus === 'connected' && <div className="supabase-live-status"><span /> Supabase connected</div>}
+        {connectionStatus === 'connected' && <div className="supabase-live-status" role="status"><span /> Supabase connected</div>}
+        {connectionStatus === 'error' && <div className="supabase-live-status error" role="status"><span /> Supabase connection problem</div>}
         <Footer onAdmin={onAdmin} />
       </div>
     </motion.section>
@@ -989,38 +978,55 @@ function AdminSignInModal({ onClose, onNotify, onStartRecoveryCode, onSuccess }:
     event.preventDefault()
     if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
     setBusy(true)
-    const { data, error } = await supabase.auth.signInWithPassword({ email: ADMIN_EMAIL, password })
-    if (error || !data.user) {
-      setBusy(false)
-      return onNotify('Admin sign-in failed. Check the email and password, then try again.', 'error')
-    }
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email: ADMIN_EMAIL, password })
+      if (error || !data.user) {
+        onNotify('Admin sign-in failed. Check the email and password, then try again.', 'error')
+        return
+      }
 
-    const { data: marker, error: markerError } = await supabase
-      .from('admin_users')
-      .select('user_id')
-      .eq('user_id', data.user.id)
-      .maybeSingle()
-    setBusy(false)
-    if (markerError) {
-      await supabase.auth.signOut()
-      return onNotify(`Could not verify admin access: ${markerError.message}`, 'error')
+      const { data: marker, error: markerError } = await supabase
+        .from('admin_users')
+        .select('user_id')
+        .eq('user_id', data.user.id)
+        .maybeSingle()
+      if (markerError) {
+        await supabase.auth.signOut()
+        onNotify(`Could not verify admin access: ${markerError.message}`, 'error')
+        return
+      }
+      if (!marker) {
+        await supabase.auth.signOut()
+        onNotify('This account is not authorized for the admin dashboard.', 'error')
+        return
+      }
+      onSuccess()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unexpected sign-in error.'
+      onNotify(`Admin sign-in could not be completed: ${message}`, 'error')
+    } finally {
+      setBusy(false)
     }
-    if (!marker) {
-      await supabase.auth.signOut()
-      return onNotify('This account is not authorized for the admin dashboard.', 'error')
-    }
-    onSuccess()
   }
 
   const sendPasswordReset = async () => {
     if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
     setBusy(true)
-    const { error } = await supabase.auth.resetPasswordForEmail(ADMIN_EMAIL, {
-      redirectTo: authRedirectUrl,
-    })
-    setBusy(false)
-    if (error) return onNotify(`Could not send a password reset link: ${error.message}`, 'error')
-    setResetSent(true)
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(ADMIN_EMAIL, {
+        redirectTo: authRedirectUrl,
+      })
+      if (error) {
+        onNotify(`Could not request a recovery code: ${error.message}`, 'error')
+        return
+      }
+      setResetSent(true)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unexpected recovery request error.'
+      onNotify(`Could not request a recovery code: ${message}`, 'error')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return <Modal onClose={onClose}>
@@ -1058,19 +1064,53 @@ function AdminResetPasswordModal({ session, onSessionChange, onClose, onNotify, 
     if (!/^\d{6,8}$/.test(token)) return onNotify('Enter the recovery code from the newest recovery email.', 'error')
 
     setBusy(true)
-    const { data, error } = await supabase.auth.verifyOtp({
-      email: ADMIN_EMAIL,
-      token,
-      type: 'recovery',
-    })
-    setBusy(false)
-    if (error) return onNotify(`Could not verify the recovery code: ${error.message}`, 'error')
-    if (!data.session || data.user?.email?.toLowerCase() !== ADMIN_EMAIL) {
-      await supabase.auth.signOut()
-      return onNotify('The recovery code did not verify the admin account. Request a fresh code and use the newest email.', 'error')
+    try {
+      const { data, error } = await supabase.auth.verifyOtp({
+        email: ADMIN_EMAIL,
+        token,
+        type: 'recovery',
+      })
+      if (error) {
+        setRecoveryCode('')
+        onNotify(`Could not verify the recovery code: ${error.message}`, 'error')
+        return
+      }
+      if (!data.session || data.user?.email?.toLowerCase() !== ADMIN_EMAIL) {
+        await supabase.auth.signOut()
+        setRecoveryCode('')
+        onNotify('The recovery code did not verify the admin account. Request a fresh code and use the newest email.', 'error')
+        return
+      }
+
+      onSessionChange(data.session)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unexpected recovery verification error.'
+      onNotify(`Could not verify the recovery code: ${message}`, 'error')
+    } finally {
+      setBusy(false)
     }
 
-    onSessionChange(data.session)
+  }
+
+  const requestFreshCode = async () => {
+    if (!supabase) return onNotify('Supabase is not connected yet. Add the project keys to .env.', 'error')
+    setBusy(true)
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(ADMIN_EMAIL, {
+        redirectTo: authRedirectUrl,
+      })
+      if (error) {
+        onNotify(`Could not request a fresh recovery code: ${error.message}`, 'error')
+        return
+      }
+      setRecoveryCode('')
+      onNotify('A fresh recovery code was requested. Use only the newest email.')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unexpected recovery request error.'
+      onNotify(`Could not request a fresh recovery code: ${message}`, 'error')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const submit = async (event: FormEvent) => {
@@ -1080,27 +1120,35 @@ function AdminResetPasswordModal({ session, onSessionChange, onClose, onNotify, 
     if (password !== confirmPassword) return onNotify('The passwords do not match.', 'error')
 
     setBusy(true)
-    const { data, error } = await supabase.auth.updateUser({ password })
-    if (error || !data.user) {
-      setBusy(false)
-      return onNotify(`Could not update the password: ${error?.message ?? 'No user was returned.'}`, 'error')
-    }
+    try {
+      const { data, error } = await supabase.auth.updateUser({ password })
+      if (error || !data.user) {
+        onNotify(`Could not update the password: ${error?.message ?? 'No user was returned.'}`, 'error')
+        return
+      }
 
-    const { data: marker, error: markerError } = await supabase
-      .from('admin_users')
-      .select('user_id')
-      .eq('user_id', data.user.id)
-      .maybeSingle()
-    setBusy(false)
-    if (markerError) {
-      await supabase.auth.signOut()
-      return onNotify(`Could not verify admin access: ${markerError.message}`, 'error')
+      const { data: marker, error: markerError } = await supabase
+        .from('admin_users')
+        .select('user_id')
+        .eq('user_id', data.user.id)
+        .maybeSingle()
+      if (markerError) {
+        await supabase.auth.signOut()
+        onNotify(`Could not verify admin access: ${markerError.message}`, 'error')
+        return
+      }
+      if (!marker) {
+        await supabase.auth.signOut()
+        onNotify('This account is not authorized for the admin dashboard.', 'error')
+        return
+      }
+      onSuccess()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unexpected password update error.'
+      onNotify(`Could not update the password: ${message}`, 'error')
+    } finally {
+      setBusy(false)
     }
-    if (!marker) {
-      await supabase.auth.signOut()
-      return onNotify('This account is not authorized for the admin dashboard.', 'error')
-    }
-    onSuccess()
   }
 
   return <Modal onClose={onClose}>
@@ -1120,6 +1168,7 @@ function AdminResetPasswordModal({ session, onSessionChange, onClose, onNotify, 
         <label>Recovery code<input type="text" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" minLength={6} maxLength={8} required autoFocus /></label>
         <button className="submit-wish" disabled={busy || !/^\d{6,8}$/.test(recoveryCode.trim())}>{busy ? 'Verifying code...' : <>Verify recovery code <ArrowRight size={16} /></>}</button>
       </form>
+      <button className="modal-text-button" type="button" onClick={() => void requestFreshCode()} disabled={busy}>Request a fresh code</button>
     </>}
     <div className="modal-privacy"><LockKeyhole size={12} /> The dashboard remains protected by the admin allow-list</div>
   </Modal>
