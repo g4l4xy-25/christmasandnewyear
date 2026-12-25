@@ -6,7 +6,7 @@ import {
   Settings2, ShieldCheck, Sparkles, Star, TreePine, X,
 } from 'lucide-react'
 import type { Session } from '@supabase/supabase-js'
-import { authRedirectUrl, isSupabaseConfigured, supabase } from './lib/supabase'
+import { authRedirectUrl, isPasswordRecoveryRedirect, isSupabaseConfigured, supabase } from './lib/supabase'
 import type { PrivateResolution, PrivateWish, PublicResolutionStar, PublicWish, TreeSettings, WishReply } from './lib/supabase'
 
 type View = 'home' | 'tree' | 'newyear' | 'admin'
@@ -168,6 +168,10 @@ function App() {
     void supabase.auth.getSession().then(({ data }) => {
       setSession(data.session)
       void checkAdmin(data.session)
+      if (isPasswordRecoveryRedirect) {
+        setView('admin')
+        setModal('admin-reset-password')
+      }
     })
     const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession)
